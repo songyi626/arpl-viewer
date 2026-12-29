@@ -201,7 +201,7 @@
             <div id="heatmapWrapper" style="position: relative; display: inline-flex; align-items: center; justify-content: center;">
               
               <!-- Y-Axis Label & Ticks (left of heatmap) -->
-              <div id="yAxisTitle" style="position: absolute; right: calc(100% + 28px); top: 50%; transform: translateY(-50%) rotate(-90deg); font-size: 0.8rem; font-weight: 600; color: var(--accent); white-space: nowrap; pointer-events: none;">
+              <div id="yAxisTitle" style="position: absolute; right: calc(100% + 66px); top: 50%; transform: translate(50%, -50%) rotate(-90deg); font-size: 0.8rem; font-weight: 600; color: var(--accent); white-space: nowrap; pointer-events: none;">
                 角度 Angle (deg)
               </div>
               <div id="yAxisTicks" style="position: absolute; right: calc(100% + 4px); top: 0; bottom: 0; width: 35px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-size: 0.72rem; color: var(--text-dim); white-space: nowrap; pointer-events: none;">
@@ -413,8 +413,10 @@
     }
 
     function getAngleRange() {
-      const maxA = parseFloat(document.getElementById('yMaxAngle').value) || 53.13;
-      const minA = parseFloat(document.getElementById('yMinAngle').value) || -53.13;
+      const maxV = parseFloat(document.getElementById('yMaxAngle').value);
+      const minV = parseFloat(document.getElementById('yMinAngle').value);
+      const maxA = Number.isFinite(maxV) ? maxV : 53.13;
+      const minA = Number.isFinite(minV) ? minV : -53.13;
       return { minA, maxA };
     }
 
@@ -470,7 +472,8 @@
     function updateAxisTicks() {
       if (!currentData || currentData.type !== '2d') return;
       const { x, y } = getAxisInfo();
-      const swapped = isSwapped();
+      const { minA, maxA } = getAngleRange();
+      document.getElementById('infoTime').textContent = `${currentData.times.length} 階 (${minA.toFixed(1)}° ~ ${maxA > 0 ? '+' : ''}${maxA.toFixed(1)}°)`;
 
       document.getElementById('tickXMin').textContent = x.min;
       document.getElementById('tickXMid').textContent = x.mid;
@@ -480,11 +483,7 @@
       document.getElementById('tickYMin').textContent = y.min;
       document.getElementById('xAxisTitle').textContent = x.title;
 
-      // Wavelength labels are wider than angle labels, so move the title further out
-      const yTitle = document.getElementById('yAxisTitle');
-      yTitle.textContent = y.title;
-      yTitle.style.right = swapped ? 'calc(100% + 66px)' : 'calc(100% + 28px)';
-      yTitle.style.transform = `${swapped ? 'translate(50%, -50%)' : 'translateY(-50%)'} rotate(-90deg)`;
+      document.getElementById('yAxisTitle').textContent = y.title;
     }
 
     // Load specific ARPL file
@@ -506,9 +505,7 @@
       if (dropPrompt) dropPrompt.style.display = 'none';
       
       if (data.type === '2d') {
-        const { minA, maxA } = getAngleRange();
         document.getElementById('infoWl').textContent = `${data.wavelengths.length} (${data.wavelengths[0].toFixed(1)} - ${data.wavelengths[data.wavelengths.length-1].toFixed(1)} nm)`;
-        document.getElementById('infoTime').textContent = `${data.times.length} 階 (${minA.toFixed(1)}° ~ ${maxA > 0 ? '+' : ''}${maxA.toFixed(1)}°)`;
         document.getElementById('infoMinMax').textContent = `${data.stats.min.toFixed(0)} ~ ${data.stats.max.toFixed(0)}`;
         
         // Setup slider bounds
@@ -516,8 +513,8 @@
         const maxS = document.getElementById('maxSlider');
         minS.min = data.stats.min;
         minS.max = data.stats.max;
-        minS.min = data.stats.min;
-        minS.max = data.stats.max;
+        maxS.min = data.stats.min;
+        maxS.max = data.stats.max;
         
         // Auto default to peak preset
         autoOptimize('peak');
@@ -685,7 +682,7 @@
       const mode = document.getElementById('aspectSelect').value;
 
       // Available container space (minus margins for axes)
-      const availW = container.clientWidth - (isSwapped() ? 160 : 80);
+      const availW = container.clientWidth - 160;
       const availH = container.clientHeight - 60;
       if (availW <= 0 || availH <= 0) return;
 
@@ -948,6 +945,12 @@
     });
     document.getElementById('logScale').addEventListener('change', scheduleRender);
     document.getElementById('cmapSelect').addEventListener('change', scheduleRender);
+    ['yMaxAngle', 'yMinAngle'].forEach(id => {
+      document.getElementById(id).addEventListener('input', () => {
+        updateAxisTicks();
+        updateCuts();
+      });
+    });
     document.getElementById('swapAxes').addEventListener('change', () => {
       updateAxisTicks();
       scheduleRender();
