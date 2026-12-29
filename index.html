@@ -138,7 +138,7 @@
       </div>
 
       <div style="border-top: 1px dashed var(--border); padding-top: 10px; margin-top: 6px;">
-        <label style="margin-bottom: 4px; font-weight: 600; color: var(--accent);">Y軸角度刻度範圍 (° Angle):</label>
+        <label style="margin-bottom: 4px; font-weight: 600; color: var(--accent);">角度刻度範圍 (° Angle):</label>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
           <div>
             <span style="font-size: 0.72rem; color: var(--text-dim);">上限 (+)</span>
@@ -149,6 +149,11 @@
             <input type="number" id="yMinAngle" value="-53.13" step="0.01" style="width: 100%; background: #1e293b; color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px; font-size: 0.85rem;">
           </div>
         </div>
+      </div>
+
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 4px;">
+        <label for="swapAxes" style="cursor: pointer;">X / Y 軸對調 (Swap Axes):</label>
+        <input type="checkbox" id="swapAxes" style="width: 18px; height: 18px; cursor: pointer;">
       </div>
 
       <div style="margin-top: 6px;">
@@ -196,10 +201,10 @@
             <div id="heatmapWrapper" style="position: relative; display: inline-flex; align-items: center; justify-content: center;">
               
               <!-- Y-Axis Label & Ticks (left of heatmap) -->
-              <div style="position: absolute; right: calc(100% + 28px); top: 50%; transform: translateY(-50%) rotate(-90deg); font-size: 0.8rem; font-weight: 600; color: var(--accent); white-space: nowrap; pointer-events: none;">
+              <div id="yAxisTitle" style="position: absolute; right: calc(100% + 28px); top: 50%; transform: translateY(-50%) rotate(-90deg); font-size: 0.8rem; font-weight: 600; color: var(--accent); white-space: nowrap; pointer-events: none;">
                 角度 Angle (deg)
               </div>
-              <div id="yAxisTicks" style="position: absolute; right: calc(100% + 4px); top: 0; bottom: 0; width: 35px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-size: 0.72rem; color: var(--text-dim); pointer-events: none;">
+              <div id="yAxisTicks" style="position: absolute; right: calc(100% + 4px); top: 0; bottom: 0; width: 35px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-size: 0.72rem; color: var(--text-dim); white-space: nowrap; pointer-events: none;">
                 <span id="tickYMax">+53.13°</span>
                 <span id="tickYMid">0.00°</span>
                 <span id="tickYMin">-53.13°</span>
@@ -221,7 +226,7 @@
                 <span id="tickXMid">--- nm</span>
                 <span id="tickXMax">--- nm</span>
               </div>
-              <div style="position: absolute; top: calc(100% + 20px); left: 0; right: 0; text-align: center; font-size: 0.8rem; font-weight: 600; color: var(--accent); pointer-events: none;">
+              <div id="xAxisTitle" style="position: absolute; top: calc(100% + 20px); left: 0; right: 0; text-align: center; font-size: 0.8rem; font-weight: 600; color: var(--accent); pointer-events: none;">
                 波長 Wavelength (nm)
               </div>
             </div>
@@ -420,20 +425,66 @@
       return maxA - (rowIdx / (totalRows - 1)) * (maxA - minA);
     }
 
-    function updateAxisTicks() {
-      if (!currentData || currentData.type !== '2d') return;
+    // Axis swap. Default: X = wavelength, Y = angle. Swapped: X = angle, Y = wavelength.
+    // Only the display changes; currentData.matrix always stays [angle row][wavelength col].
+    function isSwapped() {
+      return document.getElementById('swapAxes').checked;
+    }
+
+    // Tick labels and titles for the current orientation (shared by screen and export)
+    function getAxisInfo() {
       const wl = currentData.wavelengths;
       const { minA, maxA } = getAngleRange();
+      const wavelength = {
+        title: '波長 Wavelength (nm)', exportTitle: 'Wavelength (nm)',
+        min: `${wl[0].toFixed(1)} nm`,
+        mid: `${wl[Math.floor(wl.length / 2)].toFixed(1)} nm`,
+        max: `${wl[wl.length - 1].toFixed(1)} nm`
+      };
+      const angle = {
+        title: '角度 Angle (deg)', exportTitle: 'Angle (deg)',
+        min: `${minA.toFixed(2)}°`,
+        mid: `${((maxA + minA) / 2).toFixed(2)}°`,
+        max: `${maxA > 0 ? '+' : ''}${maxA.toFixed(2)}°`
+      };
+      return isSwapped() ? { x: angle, y: wavelength } : { x: wavelength, y: angle };
+    }
 
-      // X-Axis ticks (Wavelength)
-      document.getElementById('tickXMin').textContent = `${wl[0].toFixed(1)} nm`;
-      document.getElementById('tickXMid').textContent = `${wl[Math.floor(wl.length / 2)].toFixed(1)} nm`;
-      document.getElementById('tickXMax').textContent = `${wl[wl.length - 1].toFixed(1)} nm`;
+    // Mouse position on the heatmap -> data indices (row = angle, col = wavelength)
+    function pointerToIndex(e) {
+      const rect = heatmapCanvas.getBoundingClientRect();
+      const xRatio = (e.clientX - rect.left) / rect.width;
+      const yRatio = (e.clientY - rect.top) / rect.height;
+      const nRows = currentData.matrix.length;
+      const nCols = currentData.wavelengths.length;
+      if (isSwapped()) {
+        // Angle increases to the right, wavelength increases upwards
+        return {
+          row: nRows - 1 - Math.floor(xRatio * nRows),
+          col: nCols - 1 - Math.floor(yRatio * nCols)
+        };
+      }
+      return { row: Math.floor(yRatio * nRows), col: Math.floor(xRatio * nCols) };
+    }
 
-      // Y-Axis ticks (Angle)
-      document.getElementById('tickYMax').textContent = `${maxA > 0 ? '+' : ''}${maxA.toFixed(2)}°`;
-      document.getElementById('tickYMid').textContent = `${((maxA + minA) / 2).toFixed(2)}°`;
-      document.getElementById('tickYMin').textContent = `${minA.toFixed(2)}°`;
+    function updateAxisTicks() {
+      if (!currentData || currentData.type !== '2d') return;
+      const { x, y } = getAxisInfo();
+      const swapped = isSwapped();
+
+      document.getElementById('tickXMin').textContent = x.min;
+      document.getElementById('tickXMid').textContent = x.mid;
+      document.getElementById('tickXMax').textContent = x.max;
+      document.getElementById('tickYMax').textContent = y.max;
+      document.getElementById('tickYMid').textContent = y.mid;
+      document.getElementById('tickYMin').textContent = y.min;
+      document.getElementById('xAxisTitle').textContent = x.title;
+
+      // Wavelength labels are wider than angle labels, so move the title further out
+      const yTitle = document.getElementById('yAxisTitle');
+      yTitle.textContent = y.title;
+      yTitle.style.right = swapped ? 'calc(100% + 66px)' : 'calc(100% + 28px)';
+      yTitle.style.transform = `${swapped ? 'translate(50%, -50%)' : 'translateY(-50%)'} rotate(-90deg)`;
     }
 
     // Load specific ARPL file
@@ -576,12 +627,16 @@
       const nRows = matrix.length; // angle
       const nCols = matrix[0].length; // wavelength
 
-      if (canvas.width !== nCols || canvas.height !== nRows) {
-        canvas.width = nCols;
-        canvas.height = nRows;
+      const swapped = isSwapped();
+      const cw = swapped ? nRows : nCols;
+      const ch = swapped ? nCols : nRows;
+
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
       }
       const ctx = canvas.getContext('2d', { willReadFrequently: false });
-      const imgData = ctx.createImageData(nCols, nRows);
+      const imgData = ctx.createImageData(cw, ch);
       const data = imgData.data;
 
       const cmin = parseFloat(document.getElementById('minSlider').value);
@@ -593,7 +648,6 @@
 
       const invSpan = 1.0 / (cmax - cmin);
       const invGamma = 1.0 / gamma;
-      let idx = 0;
 
       for (let r = 0; r < nRows; r++) {
         const row = matrix[r];
@@ -610,11 +664,13 @@
           }
 
           const lutIdx = (norm * 255 | 0) * 3;
+          const idx = swapped
+            ? ((nCols - 1 - c) * cw + (nRows - 1 - r)) * 4
+            : (r * cw + c) * 4;
           data[idx]     = lut[lutIdx];
           data[idx + 1] = lut[lutIdx + 1];
           data[idx + 2] = lut[lutIdx + 2];
           data[idx + 3] = 255;
-          idx += 4;
         }
       }
       ctx.putImageData(imgData, 0, 0);
@@ -629,7 +685,7 @@
       const mode = document.getElementById('aspectSelect').value;
 
       // Available container space (minus margins for axes)
-      const availW = container.clientWidth - 80;
+      const availW = container.clientWidth - (isSwapped() ? 160 : 80);
       const availH = container.clientHeight - 60;
       if (availW <= 0 || availH <= 0) return;
 
@@ -644,7 +700,7 @@
       } else if (mode === 'square') {
         targetRatio = 1.0;
       } else if (mode === 'original') {
-        targetRatio = nCols / nRows;
+        targetRatio = isSwapped() ? nRows / nCols : nCols / nRows;
       } else {
         targetRatio = availW / availH;
       }
@@ -781,12 +837,7 @@
       if (!currentData || currentData.type !== '2d' || hoverPending) return;
       hoverPending = true;
       requestAnimationFrame(() => {
-        const rect = heatmapCanvas.getBoundingClientRect();
-        const xRatio = (e.clientX - rect.left) / rect.width;
-        const yRatio = (e.clientY - rect.top) / rect.height;
-
-        const col = Math.floor(xRatio * currentData.wavelengths.length);
-        const row = Math.floor(yRatio * currentData.matrix.length);
+        const { row, col } = pointerToIndex(e);
 
         if (row >= 0 && row < currentData.matrix.length && col >= 0 && col < currentData.wavelengths.length) {
           const val = currentData.matrix[row][col];
@@ -800,12 +851,9 @@
 
     heatmapCanvas.addEventListener('click', e => {
       if (!currentData || currentData.type !== '2d') return;
-      const rect = heatmapCanvas.getBoundingClientRect();
-      const xRatio = (e.clientX - rect.left) / rect.width;
-      const yRatio = (e.clientY - rect.top) / rect.height;
-
-      selectedWlIdx = Math.max(0, Math.min(currentData.wavelengths.length - 1, Math.floor(xRatio * currentData.wavelengths.length)));
-      selectedTimeIdx = Math.max(0, Math.min(currentData.matrix.length - 1, Math.floor(yRatio * currentData.matrix.length)));
+      const { row, col } = pointerToIndex(e);
+      selectedWlIdx = Math.max(0, Math.min(currentData.wavelengths.length - 1, col));
+      selectedTimeIdx = Math.max(0, Math.min(currentData.matrix.length - 1, row));
       updateCuts();
     });
 
@@ -814,9 +862,14 @@
       if (!currentData || currentData.type !== '2d') return;
       const rawCanvas = document.getElementById('heatmapCanvas');
       const exportCanvas = document.createElement('canvas');
-      const margin = { top: 30, right: 90, bottom: 60, left: 75 };
-      exportCanvas.width = rawCanvas.width + margin.left + margin.right;
-      exportCanvas.height = rawCanvas.height + margin.top + margin.bottom;
+      const margin = { top: 30, right: 90, bottom: 60, left: isSwapped() ? 105 : 75 };
+      const axis = getAxisInfo();
+      // Swapped images are only as wide as the number of angle rows; widen by a whole
+      // number of pixels per row so the three angle labels do not overlap.
+      const plotW = isSwapped() ? rawCanvas.width * Math.ceil(360 / rawCanvas.width) : rawCanvas.width;
+      const plotH = rawCanvas.height;
+      exportCanvas.width = plotW + margin.left + margin.right;
+      exportCanvas.height = plotH + margin.top + margin.bottom;
       const ctx = exportCanvas.getContext('2d');
 
       // Pure White Background for Papers & Presentations
@@ -824,19 +877,21 @@
       ctx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
 
       // Draw heatmap
-      ctx.drawImage(rawCanvas, margin.left, margin.top);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(rawCanvas, margin.left, margin.top, plotW, plotH);
+      ctx.imageSmoothingEnabled = true;
 
       // Draw border
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(margin.left, margin.top, rawCanvas.width, rawCanvas.height);
+      ctx.strokeRect(margin.left, margin.top, plotW, plotH);
 
       // Draw colorbar
       const cbCanvas = document.getElementById('colorbarCanvas');
-      const cbX = margin.left + rawCanvas.width + 25;
+      const cbX = margin.left + plotW + 25;
       const cbY = margin.top;
       const cbW = 18;
-      const cbH = rawCanvas.height;
+      const cbH = plotH;
       ctx.drawImage(cbCanvas, cbX, cbY, cbW, cbH);
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 1;
@@ -848,35 +903,33 @@
       ctx.fillText(document.getElementById('cbMax').textContent, cbX + cbW + 8, cbY + 12);
       ctx.fillText(document.getElementById('cbMin').textContent, cbX + cbW + 8, cbY + cbH);
 
-      // X-Axis Labels (Wavelength)
-      const wl = currentData.wavelengths;
+      // X-Axis Labels
       ctx.fillStyle = '#000000';
       ctx.font = '13px -apple-system, sans-serif';
-      ctx.fillText(`${wl[0].toFixed(1)} nm`, margin.left, margin.top + rawCanvas.height + 22);
-      const midXText = `${wl[Math.floor(wl.length/2)].toFixed(1)} nm`;
-      ctx.fillText(midXText, margin.left + rawCanvas.width/2 - ctx.measureText(midXText).width/2, margin.top + rawCanvas.height + 22);
-      const maxXText = `${wl[wl.length-1].toFixed(1)} nm`;
-      ctx.fillText(maxXText, margin.left + rawCanvas.width - ctx.measureText(maxXText).width, margin.top + rawCanvas.height + 22);
+      ctx.fillText(axis.x.min, margin.left, margin.top + plotH + 22);
+      const midXText = axis.x.mid;
+      ctx.fillText(midXText, margin.left + plotW/2 - ctx.measureText(midXText).width/2, margin.top + plotH + 22);
+      const maxXText = axis.x.max;
+      ctx.fillText(maxXText, margin.left + plotW - ctx.measureText(maxXText).width, margin.top + plotH + 22);
       
-      const xTitle = 'Wavelength (nm)';
+      const xTitle = axis.x.exportTitle;
       ctx.font = 'bold 15px -apple-system, sans-serif';
-      ctx.fillText(xTitle, margin.left + rawCanvas.width/2 - ctx.measureText(xTitle).width/2, margin.top + rawCanvas.height + 48);
+      ctx.fillText(xTitle, margin.left + plotW/2 - ctx.measureText(xTitle).width/2, margin.top + plotH + 48);
 
-      // Y-Axis Labels (Angle)
-      const { minA, maxA } = getAngleRange();
+      // Y-Axis Labels
       ctx.font = '13px -apple-system, sans-serif';
-      const yMaxText = `${maxA > 0 ? '+' : ''}${maxA.toFixed(2)}°`;
+      const yMaxText = axis.y.max;
       ctx.fillText(yMaxText, margin.left - ctx.measureText(yMaxText).width - 10, margin.top + 12);
-      const yMidText = `${((maxA + minA) / 2).toFixed(2)}°`;
-      ctx.fillText(yMidText, margin.left - ctx.measureText(yMidText).width - 10, margin.top + rawCanvas.height/2 + 5);
-      const yMinText = `${minA.toFixed(2)}°`;
-      ctx.fillText(yMinText, margin.left - ctx.measureText(yMinText).width - 10, margin.top + rawCanvas.height);
+      const yMidText = axis.y.mid;
+      ctx.fillText(yMidText, margin.left - ctx.measureText(yMidText).width - 10, margin.top + plotH/2 + 5);
+      const yMinText = axis.y.min;
+      ctx.fillText(yMinText, margin.left - ctx.measureText(yMinText).width - 10, margin.top + plotH);
 
       ctx.save();
-      ctx.translate(22, margin.top + rawCanvas.height/2);
+      ctx.translate(22, margin.top + plotH/2);
       ctx.rotate(-Math.PI/2);
       ctx.font = 'bold 15px -apple-system, sans-serif';
-      const yTitle = 'Angle (deg)';
+      const yTitle = axis.y.exportTitle;
       ctx.fillText(yTitle, -ctx.measureText(yTitle).width/2, 0);
       ctx.restore();
 
@@ -895,6 +948,10 @@
     });
     document.getElementById('logScale').addEventListener('change', scheduleRender);
     document.getElementById('cmapSelect').addEventListener('change', scheduleRender);
+    document.getElementById('swapAxes').addEventListener('change', () => {
+      updateAxisTicks();
+      scheduleRender();
+    });
     document.getElementById('aspectSelect').addEventListener('change', () => {
       updateCanvasLayout();
     });
